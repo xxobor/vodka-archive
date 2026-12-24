@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10100f">
+  <meta name="description" content="Архив версий Vodka Launcher для Windows x64.">
+  <!-- Для своего домена можно указать content="владелец/репозиторий". -->
+  <meta name="github-repository" content="">
+  <title>VODKA Launcher — Архив версий</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body id="top">
+  <header>
+    <div class="wrap topbar">
+      <a class="brand" href="#top" aria-label="Vodka Launcher — архив">
+        <span class="brand-mark" aria-hidden="true">V</span>
+        <span class="brand-name">VODKA<small>LAUNCHER ARCHIVE</small></span>
+      </a>
+      <nav aria-label="Навигация">
+        <a class="active" href="#versions">Все версии</a>
+        <a href="#latest">Последняя</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero-copy">
+        <div class="eyebrow">Windows · x64</div>
+        <h1 id="page-title">Архив версий<br>Vodka Launcher</h1>
+        <p>Стабильные сборки и релиз-кандидаты для Windows. Архивы загружаются с GitHub Releases.</p>
+      </div>
+      <aside class="latest" id="latest" aria-label="Последняя версия в архиве">
+        <div class="latest-label"><span class="dot"></span> Последняя версия в архиве</div>
+        <div class="latest-version" id="latest-version">—</div>
+        <div class="latest-meta" id="latest-meta">Windows x64 · ZIP</div>
+        <a class="download" id="latest-download" hidden><span class="download-icon" aria-hidden="true">↓</span> Скачать</a>
+      </aside>
+    </section>
+    <section id="versions" aria-labelledby="versions-title">
+      <div class="section-head">
+        <h2 id="versions-title">Все версии</h2>
+        <span id="count" class="count" aria-live="polite"></span>
+      </div>
+      <div class="controls" id="controls" hidden>
+        <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" aria-label="Найти версию" placeholder="Найти версию, например 0.4.15"></label>
+        <div class="filters" role="group" aria-label="Тип версии">
+          <button type="button" class="filter" data-filter="all" aria-pressed="true">Все</button>
+          <button type="button" class="filter" data-filter="stable" aria-pressed="false">Стабильные</button>
+          <button type="button" class="filter" data-filter="rc" aria-pressed="false">RC</button>
+        </div>
+        <select id="sort" aria-label="Порядок сортировки">
+          <option value="desc">Сначала новые</option>
+          <option value="asc">Сначала старые</option>
+        </select>
+      </div>
+      <div class="table">
+        <div class="table-header" aria-hidden="true"><span>Версия</span><span class="file-heading">Имя файла</span><span>Тип</span><span>Загрузка</span></div>
+        <div id="release-list"></div>
+        <div class="empty" id="status">
+          <div id="status-text" role="status">Для списка версий требуется JavaScript.</div>
+          <div class="status-actions">
+            <button type="button" class="secondary" id="retry" hidden>Повторить</button>
+            <a class="secondary" id="releases-link" hidden>Открыть GitHub Releases</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap footer-inner"><span>Vodka Launcher · Неофициальный архив версий</span><a href="#top">Наверх ↑</a></div>
+  </footer>
+  <script>
+    (() => {
+      const byId = id => document.getElementById(id);
+      const controls = byId('controls');
+      const search = byId('search');
+      const sort = byId('sort');
+      const list = byId('release-list');
+      const count = byId('count');
+      const status = byId('status');
+      const statusText = byId('status-text');
+      const retry = byId('retry');
+      const releasesLink = byId('releases-link');
+      const latestDownload = byId('latest-download');
+      const buttons = [...document.querySelectorAll('.filter')];
+      const sizeFormatter = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 });
+      const filenamePattern = /^vodka-win64-v?(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:-rc[.-]?(\d{1,9}))?\.zip$/i;
+      let versions = [];
+      let filter = 'all';
+
+      function getRepository() {
+        const configured = document.querySelector('meta[name="github-repository"]').content.trim();
+        const owner = location.hostname.match(/^([a-z0-9-]+)\.github\.io$/i)?.[1];
+        const project = location.pathname.split('/')[1];
+        const inferred = owner && (project && project !== 'index.html'
+          ? owner + '/' + project
+          : owner + '/' + location.hostname);
+        const repository = configured || inferred;
+        return /^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(repository || '') ? repository : null;
+      }
+
+      function formatSize(bytes) {
+        if (!Number.isFinite(bytes) || bytes < 0) return '';
+        if (bytes < 1024) return sizeFormatter.format(bytes) + ' Б';
+        if (bytes < 1048576) return sizeFormatter.format(bytes / 1024) + ' КБ';
+        if (bytes < 1073741824) return sizeFormatter.format(bytes / 1048576) + ' МБ';
+        return sizeFormatter.format(bytes / 1073741824) + ' ГБ';
+      }
+
+      function parseAsset(asset, repository) {
+        const match = filenamePattern.exec(asset.name);
+        if (!match || asset.state !== 'uploaded') return null;
+        const url = new URL(asset.browser_download_url, 'https://github.com/');
+        const prefix = '/' + repository.toLowerCase() + '/releases/download/';
+        if (url.origin !== 'https://github.com' || !url.pathname.toLowerCase().startsWith(prefix)) return null;
+        const [, major, minor, patch, candidate] = match;
+        const numbers = [Number(major), Number(minor), Number(patch)];
+        const rc = candidate === undefined ? null : Number(candidate);
+        const version = numbers.join('.') + (rc === null ? '' : '-rc.' + rc);
+        return { version, numbers, rc, filename: asset.name, size: formatSize(asset.size), url: url.href };
+      }
+
+      function newestFirst(a, b) {
+        for (let i = 0; i < 3; i++) {
+          const difference = b.numbers[i] - a.numbers[i];
+          if (difference) return difference;
+        }
+        return (b.rc ?? Infinity) === (a.rc ?? Infinity) ? 0 : (b.rc ?? Infinity) - (a.rc ?? Infinity);
+      }
+
+      async function getPages(endpoint, signal) {
+        const items = [];
+        for (let page = 1; ; page++) {
+          const response = await fetch(endpoint + '?per_page=100&page=' + page, {
+            headers: { Accept: 'application/vnd.github+json' }, signal
+          });
+          if (!response.ok) {
+            const error = new Error('GitHub API: ' + response.status);
+            error.status = response.status;
+            throw error;
+          }
+          const batch = await response.json();
+          if (!Array.isArray(batch)) throw new Error('Invalid GitHub response');
+          items.push(...batch);
+          if (batch.length < 100) return items;
+        }
+      }
+
+      function element(tagName, className, value) {
+        const node = document.createElement(tagName);
+        if (className) node.className = className;
+        if (value) node.textContent = value;
+        return node;
+      }
+
+      function releaseRow(asset) {
+        const isLatest = asset === versions[0];
+        const row = element('div', isLatest ? 'release is-latest' : 'release');
+        const version = element('div', 'version');
+        const badge = element('span', 'file-icon', 'ZIP');
+        badge.setAttribute('aria-hidden', 'true');
+        version.append(badge, element('span', '', 'v' + asset.version));
+        const file = element('div', 'filename', asset.filename);
+        const kind = element('div', 'kind');
+        kind.append(element('span', asset.rc === null ? 'tag' : 'tag rc', asset.rc === null ? 'Стабильная' : 'RC'));
+        if (asset.size) kind.append(element('span', 'file-size', asset.size));
+        const download = element('a', 'download', '↓ Скачать');
+        download.href = asset.url;
+        download.setAttribute('aria-label', 'Скачать Vodka Launcher ' + asset.version);
+        row.append(version, file, kind, download);
+        return row;
+      }
+
+      function showStatus(message, canRetry = false, canOpenReleases = false) {
+        status.hidden = !message;
+        statusText.textContent = message;
+        retry.hidden = !canRetry;
+        releasesLink.hidden = !canOpenReleases;
+      }
+
+      function render() {
+        const query = search.value.trim().toLowerCase();
+        const matches = versions.filter(asset => (
+          (filter === 'all' || (asset.rc === null ? 'stable' : 'rc') === filter) &&
+          (asset.filename.toLowerCase().includes(query) || ('v' + asset.version).includes(query))
+        ));
+        if (sort.value === 'asc') matches.reverse();
+        list.replaceChildren(...matches.map(releaseRow));
+        count.textContent = matches.length + ' / ' + versions.length;
+        showStatus(matches.length ? '' : 'По этому запросу ничего не найдено.');
+      }
+
+      async function load() {
+        const repository = getRepository();
+        if (!repository) {
+          showStatus('Открой сайт по адресу GitHub Pages или укажи репозиторий в настройке github-repository в HTML.');
+          return;
+        }
+        const api = 'https://api.github.com/repos/' + repository;
+        releasesLink.href = 'https://github.com/' + repository + '/releases';
+        showStatus('Загружаем список версий…');
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 20000);
+        try {
+          const releases = await getPages(api + '/releases', controller.signal);
+          const unique = new Map();
+          for (const release of releases) {
+            if (release.draft) continue;
+            const assets = release.assets.length >= 100
+              ? await getPages(api + '/releases/' + release.id + '/assets', controller.signal)
+              : release.assets;
+            for (const asset of assets) {
+              const parsed = parseAsset(asset, repository);
+              if (parsed && !unique.has(parsed.version)) unique.set(parsed.version, parsed);
+            }
+          }
+          versions = [...unique.values()].sort(newestFirst);
+          const latest = versions[0];
+          if (!latest) {
+            showStatus('В опубликованных релизах пока нет ZIP-файлов с именем вида vodka-win64-0.9.2.zip.', true, true);
+            return;
+          }
+          byId('latest-version').textContent = 'v' + latest.version;
+          byId('latest-meta').textContent = ['Windows x64', 'ZIP', latest.size].filter(Boolean).join(' · ');
+          latestDownload.href = latest.url;
+          latestDownload.hidden = false;
+          controls.hidden = false;
+          render();
+        } catch (error) {
+          let message = 'Не удалось загрузить версии. Проверь подключение и повтори попытку.';
+          if (error.status === 404) message = 'GitHub не нашёл репозиторий. Проверь его адрес и доступ Public.';
+          if (error.status === 403 || error.status === 429) message = 'GitHub временно ограничил запросы. Открой Releases или попробуй позже.';
+          showStatus(message, true, true);
+        } finally {
+          clearTimeout(timeout);
+        }
+      }
+
+      buttons.forEach(button => button.addEventListener('click', () => {
+        filter = button.dataset.filter;
+        buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+        render();
+      }));
+      search.addEventListener('input', render);
+      sort.addEventListener('change', render);
+      retry.addEventListener('click', load);
+      load();
+    })();
+  </script>
+</body>
+</html>
